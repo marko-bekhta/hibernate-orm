@@ -33,7 +33,7 @@ public class NativeQueryConstructorErrorTest {
 			String msg = ex.getMessage();
 
 			assertTrue( msg.contains(
-					"Could not instantiate query result type - expected 'MiniInfo(Integer, int)' but found 'MiniInfo(String, String)' in 'org.hibernate.orm.test.query.NativeQueryConstructorErrorTest$MiniInfo' due to: argument type mismatch" ) );
+					"Could not instantiate query result type - expected 'MiniInfo(Integer, int)' but found 'MiniInfo(String, String)' in 'org.hibernate.orm.test.query.NativeQueryConstructorErrorTest$MiniInfo'" ) );
 		} );
 	}
 

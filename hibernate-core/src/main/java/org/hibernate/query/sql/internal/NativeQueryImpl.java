@@ -42,6 +42,7 @@ import org.hibernate.metamodel.mapping.ModelPart;
 import org.hibernate.metamodel.mapping.PluralAttributeMapping;
 import org.hibernate.metamodel.mapping.internal.EmbeddedAttributeMapping;
 import org.hibernate.metamodel.model.domain.BasicDomainType;
+import org.hibernate.property.access.spi.PropertyAccessorService;
 import org.hibernate.query.IllegalMutationQueryException;
 import org.hibernate.query.IllegalSelectQueryException;
 import org.hibernate.query.KeyedPage;
@@ -2281,7 +2282,11 @@ public class NativeQueryImpl<R>
 		else if ( isConstructorResultType( resultClass, getTypeConfiguration() ) ) {
 			// not a basic type, so something we can attempt
 			// to instantiate to repackage the results
-			return new NativeQueryConstructorTransformer<>( resultClass );
+			return new NativeQueryConstructorTransformer<>(
+					resultClass,
+					getSessionFactory().getServiceRegistry().requireService( PropertyAccessorService.class )
+							.hibernateAccessorFactory()
+			);
 		}
 		return null;
 	}
