@@ -166,9 +166,9 @@ public class DynamicInstantiationResultImpl<R> implements DynamicInstantiationRe
 						.collect( toList() ),
 				sessionFactory.getTypeConfiguration()
 		);
+		final var accessorFactory = sessionFactory.getServiceRegistry()
+				.requireService( PropertyAccessorService.class ).hibernateAccessorFactory();
 		if ( constructor != null ) {
-			final var accessorFactory = sessionFactory.getServiceRegistry()
-					.requireService( PropertyAccessorService.class ).hibernateAccessorFactory();
 			return new DynamicInstantiationAssemblerConstructorImpl<>(
 					accessorFactory.instantiator( constructor ),
 					javaType,
@@ -199,7 +199,7 @@ public class DynamicInstantiationResultImpl<R> implements DynamicInstantiationRe
 			);
 		}
 
-		return new DynamicInstantiationAssemblerInjectionImpl<>( javaType, argumentReaders );
+		return new DynamicInstantiationAssemblerInjectionImpl<>( javaType, argumentReaders, accessorFactory );
 	}
 
 	private static Class<?> argumentClass(ArgumentReader<?> reader) {

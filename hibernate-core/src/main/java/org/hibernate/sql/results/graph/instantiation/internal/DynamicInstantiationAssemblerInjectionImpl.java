@@ -1,11 +1,12 @@
 package org.hibernate.sql.results.graph.instantiation.internal;
 
-import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
+import org.hibernate.accessor.AccessorFactory;
+import org.hibernate.accessor.Instantiator;
 import org.hibernate.internal.util.beans.BeanInfo;
 import org.hibernate.internal.util.beans.BeanInfoHelper;
 import org.hibernate.query.sqm.sql.internal.InstantiationException;
@@ -22,11 +23,13 @@ import static org.hibernate.sql.results.graph.instantiation.internal.Instantiati
  */
 public class DynamicInstantiationAssemblerInjectionImpl<T> implements DomainResultAssembler<T> {
 	private final JavaType<T> target;
+	private final Instantiator<T> instantiator;
 	private final List<BeanInjection> beanInjections;
 
 	public DynamicInstantiationAssemblerInjectionImpl(
 			JavaType<T> target,
-			List<ArgumentReader<?>> argumentReaders) {
+			List<ArgumentReader<?>> argumentReaders,
+			AccessorFactory accessorFactory) {
 		this.target = target;
 		final var targetJavaType = target.getJavaTypeClass();
 		final List<BeanInjection> beanInjections = new ArrayList<>( argumentReaders.size() );
@@ -43,6 +46,12 @@ public class DynamicInstantiationAssemblerInjectionImpl<T> implements DomainResu
 			throw new IllegalStateException( "The number of readers did not match the number of injections" );
 		}
 		this.beanInjections = beanInjections;
+		try {
+			instantiator = accessorFactory.instantiator( targetJavaType.getDeclaredConstructor() );
+		}
+		catch (Exception e) {
+			throw instantiationFailure( e );
+		}
 	}
 
 	private static BeanInjection injection(BeanInfo beanInfo, ArgumentReader<?> argument, Class<?> targetJavaType) {
@@ -76,24 +85,24 @@ public class DynamicInstantiationAssemblerInjectionImpl<T> implements DomainResu
 	}
 
 	@Override
-	@SuppressWarnings("unchecked")
 	public T assemble(RowProcessingState rowProcessingState) {
 		final T result;
 		try {
-			final var constructor = target.getJavaTypeClass().getDeclaredConstructor();
-			constructor.setAccessible( true );
-			result = constructor.newInstance();
+			result = instantiator.create();
 		}
-		catch ( NoSuchMethodException | IllegalAccessException | InvocationTargetException | InstantiationException
-				| java.lang.InstantiationException e ) {
-			throw new InstantiationException( "Error instantiating class '"
-					+ target.getTypeName() + "' using default constructor: " + e.getMessage(), e );
+		catch (Exception e) {
+			throw instantiationFailure( e );
 		}
 		for ( var beanInjection : beanInjections ) {
 			final Object assembled = beanInjection.getValueAssembler().assemble( rowProcessingState );
 			beanInjection.getBeanInjector().inject( result, assembled );
 		}
 		return result;
+	}
+
+	private InstantiationException instantiationFailure(Throwable cause) {
+		return new InstantiationException( "Error instantiating class '"
+				+ target.getTypeName() + "' using default constructor: " + cause.getMessage(), cause );
 	}
 
 	@Override
