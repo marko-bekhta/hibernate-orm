@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.hibernate.property.access.spi.PropertyAccessorService;
 import org.hibernate.query.sqm.tree.spi.select.DynamicInstantiationNature;
 import org.hibernate.sql.results.graph.AssemblerCreationState;
 import org.hibernate.sql.results.graph.DomainResultAssembler;
@@ -156,19 +157,23 @@ public class DynamicInstantiationResultImpl<R> implements DynamicInstantiationRe
 			List<String> duplicatedAliases,
 			List<ArgumentReader<?>> argumentReaders,
 			AssemblerCreationState creationState) {
+		final var sessionFactory = creationState.getSqlAstCreationContext().getSessionFactory();
 		// find a constructor matching argument types
 		final var constructor = findMatchingConstructor(
 				javaType.getJavaTypeClass(),
 				argumentReaders.stream()
 						.map( reader -> argumentClass( reader ) )
 						.collect( toList() ),
-				creationState.getSqlAstCreationContext()
-						.getMappingMetamodel()
-						.getTypeConfiguration()
+				sessionFactory.getTypeConfiguration()
 		);
 		if ( constructor != null ) {
-			constructor.setAccessible( true );
-			return new DynamicInstantiationAssemblerConstructorImpl<>( constructor, javaType, argumentReaders );
+			final var accessorFactory = sessionFactory.getServiceRegistry()
+					.requireService( PropertyAccessorService.class ).hibernateAccessorFactory();
+			return new DynamicInstantiationAssemblerConstructorImpl<>(
+					accessorFactory.instantiator( constructor ),
+					javaType,
+					argumentReaders
+			);
 		}
 
 		if ( LOG.isDebugEnabled() ) {
