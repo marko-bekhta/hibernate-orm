@@ -7,6 +7,7 @@ import org.hibernate.AssertionFailure;
 import org.hibernate.InstantiationException;
 import org.hibernate.ScrollMode;
 import org.hibernate.ScrollableResults;
+import org.hibernate.accessor.AccessorFactory;
 import org.hibernate.engine.spi.EntityHolder;
 import org.hibernate.engine.spi.SubselectFetch;
 import org.hibernate.internal.StatelessLocking;
@@ -83,7 +84,8 @@ public class ConcreteSqmSelectQueryPlan<R> implements SelectQueryPlan<R> {
 			DomainParameterXref domainParameterXref,
 			Class<R> resultType,
 			TupleMetadata tupleMetadata,
-			QueryOptions queryOptions) {
+			QueryOptions queryOptions,
+			AccessorFactory accessorFactory) {
 		this.sqm = sqm;
 		this.domainParameterXref = domainParameterXref;
 
@@ -93,7 +95,7 @@ public class ConcreteSqmSelectQueryPlan<R> implements SelectQueryPlan<R> {
 		final boolean distinct = sqm.usesDistinct();
 		RowTransformer<R> precomputedRowTransformer;
 		try {
-			precomputedRowTransformer = determineRowTransformer( sqm, resultType, tupleMetadata );
+			precomputedRowTransformer = determineRowTransformer( sqm, resultType, tupleMetadata, accessorFactory );
 		}
 		catch (InstantiationException e) {
 			precomputedRowTransformer = null;
@@ -121,7 +123,7 @@ public class ConcreteSqmSelectQueryPlan<R> implements SelectQueryPlan<R> {
 								? makeRowTransformerTupleTransformerAdapter( sqm, options )
 								: rowTransformer != null
 										? rowTransformer
-										: determineRowTransformer( sqm, resultType, tupleMetadata, options ),
+										: determineRowTransformer( sqm, resultType, tupleMetadata, options, accessorFactory ),
 						null,
 						resultCountEstimate( sqmInterpretation, jdbcParameterBindings, executionContext ),
 						resultsConsumer
@@ -153,7 +155,7 @@ public class ConcreteSqmSelectQueryPlan<R> implements SelectQueryPlan<R> {
 								? makeRowTransformerTupleTransformerAdapter( sqm, options )
 								: rowTransformer != null
 										? rowTransformer
-										: determineRowTransformer( sqm, resultType, tupleMetadata, options ),
+										: determineRowTransformer( sqm, resultType, tupleMetadata, options, accessorFactory ),
 						(Class<R>) executionContext.getResultType(),
 						uniqueSemantic(
 								producesUniqueResults,
@@ -190,7 +192,7 @@ public class ConcreteSqmSelectQueryPlan<R> implements SelectQueryPlan<R> {
 								? makeRowTransformerTupleTransformerAdapter( sqm, options )
 								: rowTransformer != null
 										? rowTransformer
-										: determineRowTransformer( sqm, resultType, tupleMetadata, options ),
+										: determineRowTransformer( sqm, resultType, tupleMetadata, options, accessorFactory ),
 						resultCountEstimate( sqmInterpretation, jdbcParameterBindings, executionContext )
 				);
 			}
@@ -326,10 +328,11 @@ public class ConcreteSqmSelectQueryPlan<R> implements SelectQueryPlan<R> {
 			SqmSelectStatement<?> sqm,
 			Class<T> resultClass,
 			TupleMetadata tupleMetadata,
-			QueryOptions queryOptions) {
+			QueryOptions queryOptions,
+			AccessorFactory accessorFactory) {
 		return queryOptions.getTupleTransformer() != null
 				? makeRowTransformerTupleTransformerAdapter( sqm, queryOptions )
-				: determineRowTransformer( sqm, resultClass, tupleMetadata );
+				: determineRowTransformer( sqm, resultClass, tupleMetadata, accessorFactory );
 	}
 
 	/**
@@ -344,7 +347,8 @@ public class ConcreteSqmSelectQueryPlan<R> implements SelectQueryPlan<R> {
 	protected static <T> RowTransformer<T> determineRowTransformer(
 			SqmSelectStatement<?> sqm,
 			Class<T> resultClass,
-			TupleMetadata tupleMetadata) {
+			TupleMetadata tupleMetadata,
+			AccessorFactory accessorFactory) {
 		if ( resultClass == null || resultClass == Object.class ) {
 			return RowTransformerStandardImpl.instance();
 		}
@@ -353,8 +357,8 @@ public class ConcreteSqmSelectQueryPlan<R> implements SelectQueryPlan<R> {
 			final var resultType = primitiveToWrapper( resultClass );
 			return switch ( selections.size() ) {
 				case 0 -> throw new AssertionFailure( "No selections" );
-				case 1 -> singleItemRowTransformer( sqm, tupleMetadata, selections.get( 0 ), resultType );
-				default -> multipleItemRowTransformer( sqm, tupleMetadata, resultType );
+				case 1 -> singleItemRowTransformer( sqm, tupleMetadata, selections.get( 0 ), resultType, accessorFactory );
+				default -> multipleItemRowTransformer( sqm, tupleMetadata, resultType, accessorFactory );
 			};
 		}
 	}
@@ -374,8 +378,11 @@ public class ConcreteSqmSelectQueryPlan<R> implements SelectQueryPlan<R> {
 	}
 
 	@SuppressWarnings("unchecked")
-	private static <T> RowTransformer<T> multipleItemRowTransformer
-			(SqmSelectStatement<?> sqm, TupleMetadata tupleMetadata, Class<T> resultType) {
+	private static <T> RowTransformer<T> multipleItemRowTransformer(
+			SqmSelectStatement<?> sqm,
+			TupleMetadata tupleMetadata,
+			Class<T> resultType,
+			AccessorFactory accessorFactory) {
 		if ( resultType.isArray() ) {
 			return (RowTransformer<T>) RowTransformerArrayImpl.instance();
 		}
@@ -390,7 +397,7 @@ public class ConcreteSqmSelectQueryPlan<R> implements SelectQueryPlan<R> {
 		}
 		else if ( isClass( resultType ) ) {
 			return new RowTransformerConstructorImpl<>( resultType, tupleMetadata,
-					sqm.nodeBuilder().getTypeConfiguration() );
+					sqm.nodeBuilder().getTypeConfiguration(), accessorFactory );
 		}
 		else {
 			throw new QueryTypeMismatchException( "Result type '" + resultType.getSimpleName()
@@ -399,8 +406,12 @@ public class ConcreteSqmSelectQueryPlan<R> implements SelectQueryPlan<R> {
 	}
 
 	@SuppressWarnings("unchecked")
-	private static <T> RowTransformer<T> singleItemRowTransformer
-			(SqmSelectStatement<?> sqm, TupleMetadata tupleMetadata, SqmSelection<?> selection, Class<T> resultType) {
+	private static <T> RowTransformer<T> singleItemRowTransformer(
+			SqmSelectStatement<?> sqm,
+			TupleMetadata tupleMetadata,
+			SqmSelection<?> selection,
+			Class<T> resultType,
+			AccessorFactory accessorFactory) {
 		if ( isSelectionAssignableToResultType( selection, resultType ) ) {
 			return RowTransformerSingularReturnImpl.instance();
 		}
@@ -419,7 +430,7 @@ public class ConcreteSqmSelectQueryPlan<R> implements SelectQueryPlan<R> {
 		else if ( isClass( resultType ) ) {
 			try {
 				return new RowTransformerConstructorImpl<>( resultType, tupleMetadata,
-						sqm.nodeBuilder().getTypeConfiguration() );
+						sqm.nodeBuilder().getTypeConfiguration(), accessorFactory );
 			}
 			catch (InstantiationException ie) {
 				return new RowTransformerCheckingImpl<>( resultType );

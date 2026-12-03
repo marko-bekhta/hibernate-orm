@@ -4,6 +4,8 @@ import jakarta.annotation.Nullable;
 
 import jakarta.persistence.TupleElement;
 import org.hibernate.InstantiationException;
+import org.hibernate.accessor.AccessorFactory;
+import org.hibernate.accessor.Instantiator;
 import org.hibernate.query.criteria.JpaTupleElement;
 import org.hibernate.query.sqm.spi.SqmExpressible;
 import org.hibernate.query.sqm.tree.spi.SqmExpressibleAccessor;
@@ -11,7 +13,6 @@ import org.hibernate.query.sqm.tree.spi.expression.SqmLiteralNull;
 import org.hibernate.sql.results.spi.RowTransformer;
 import org.hibernate.type.spi.TypeConfiguration;
 
-import java.lang.reflect.Constructor;
 import java.util.List;
 
 import static java.util.stream.Collectors.toList;
@@ -24,12 +25,13 @@ import static org.hibernate.sql.results.graph.instantiation.internal.Instantiati
  */
 public class RowTransformerConstructorImpl<T> implements RowTransformer<T> {
 	private final Class<T> type;
-	private final Constructor<T> constructor;
+	private final Instantiator<T> instantiator;
 
 	public RowTransformerConstructorImpl(
 			Class<T> type,
 			TupleMetadata tupleMetadata,
-			TypeConfiguration typeConfiguration) {
+			TypeConfiguration typeConfiguration,
+			AccessorFactory accessorFactory) {
 		this.type = type;
 		assert tupleMetadata != null : "TupleMetadata must not be null";
 		final List<TupleElement<?>> elements = tupleMetadata.getList();
@@ -42,11 +44,11 @@ public class RowTransformerConstructorImpl<T> implements RowTransformer<T> {
 			throw new InstantiationException( "Cannot instantiate query result type, argument types are unknown ", type );
 		}
 
-		constructor = findMatchingConstructor( type, argumentTypes, typeConfiguration );
+		final var constructor = findMatchingConstructor( type, argumentTypes, typeConfiguration );
 		if ( constructor == null ) {
 			throw new InstantiationException( "Cannot instantiate query result type, found no matching constructor", type );
 		}
-		constructor.setAccessible( true );
+		instantiator = accessorFactory.instantiator( constructor );
 	}
 
 	@Nullable
@@ -67,12 +69,7 @@ public class RowTransformerConstructorImpl<T> implements RowTransformer<T> {
 
 	@Override
 	public T transformRow(Object[] row) {
-		try {
-			return constructor.newInstance( row );
-		}
-		catch (Exception e) {
-			throw new InstantiationException( "Cannot instantiate query result type", type, e );
-		}
+		return instantiator.create( row );
 	}
 
 	@Override

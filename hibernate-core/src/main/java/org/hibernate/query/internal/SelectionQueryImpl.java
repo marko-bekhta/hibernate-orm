@@ -33,6 +33,7 @@ import org.hibernate.internal.scrollable.ListScrollableResults;
 import org.hibernate.internal.util.OptionsHelper;
 import org.hibernate.metamodel.model.domain.PluralPersistentAttribute;
 import org.hibernate.metamodel.spi.MappingMetamodelImplementor;
+import org.hibernate.property.access.spi.PropertyAccessorService;
 import org.hibernate.query.IllegalMutationQueryException;
 import org.hibernate.query.IllegalQueryOperationException;
 import org.hibernate.query.KeyedPage;
@@ -1306,7 +1307,9 @@ public class SelectionQueryImpl<R>
 				domainParameterXref,
 				expectedResultType,
 				tupleMetadata,
-				queryOptions
+				queryOptions,
+				getSessionFactory().getServiceRegistry().requireService( PropertyAccessorService.class )
+						.hibernateAccessorFactory()
 		);
 	}
 
